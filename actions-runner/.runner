@@ -1,0 +1,11 @@
+﻿{
+  "agentId": 2,
+  "agentName": "WIN-U0F0CKMJ72O",
+  "poolId": 1,
+  "poolName": "Default",
+  "serverUrl": "https://pipelinesghubeus12.actions.githubusercontent.com/bXfbnK9GZ1tEX8waWAqDtM6hP1V1UKXZIKftEf9qJzezPlZBPe/",
+  "gitHubUrl": "https://github.com/Justez233/mattermost-migration",
+  "workFolder": "_work",
+  "useV2Flow": true,
+  "serverUrlV2": "https://broker.actions.githubusercontent.com/"
+}
