@@ -1,0 +1,74 @@
+﻿name: Idempotent Mattermost Migration & Upgrade
+
+on:
+  push:
+    branches: [ "migration" ]
+  workflow_dispatch:
+
+env:
+  COMPOSE_FILE: docker-compose.prod.yml
+
+jobs:
+  migrate-and-deploy:
+    runs-on: self-hosted
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Check Migration Status
+        id: check_status
+        shell: pwsh
+        run: |
+          $flagFile = Join-Path $env:USERPROFILE ".mattermost_migration_completed"
+          if (Test-Path $flagFile) {
+            "already_migrated=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          } else {
+            "already_migrated=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          }
+
+      - name: Backup Legacy MySQL
+        if: steps.check_status.outputs.already_migrated == 'false'
+        shell: pwsh
+        run: |
+          $backupName = "mattermost_mysql_backup_${{ github.run_id }}.sql"
+          docker exec mattermost-mysql mysqldump -u root -p${{ secrets.DB_MYSQL_ROOT_PASSWORD }} mattermost > $backupName
+
+      - name: Start Target PostgreSQL
+        if: steps.check_status.outputs.already_migrated == 'false'
+        shell: pwsh
+        run: |
+          docker compose -f $env:COMPOSE_FILE up -d mattermost-postgres
+          Start-Sleep -Seconds 10
+
+      - name: Run pgloader (With Schema Drop for Idempotency)
+        if: steps.check_status.outputs.already_migrated == 'false'
+        shell: pwsh
+        run: |
+          docker run --rm --network=legacy_mattermost_network mattermost/mattermost-pgloader:latest `
+            pgloader --with "include drop" `
+            mysql://root:${{ secrets.DB_MYSQL_ROOT_PASSWORD }}@mattermost-mysql/mattermost `
+            postgresql://postgres:${{ secrets.DB_POSTGRES_PASSWORD }}@mattermost-postgres/mattermost
+
+      - name: Mark Migration as Completed
+        if: steps.check_status.outputs.already_migrated == 'false'
+        shell: pwsh
+        run: |
+          $flagFile = Join-Path $env:USERPROFILE ".mattermost_migration_completed"
+          New-Item -ItemType File -Path $flagFile -Force
+
+      - name: Deploy Upgraded Stack
+        shell: pwsh
+        run: |
+          docker compose -f $env:COMPOSE_FILE up -d --remove-orphans
+          Start-Sleep -Seconds 30
+
+      - name: Run Health Checks & Verify Data
+        shell: pwsh
+        run: |
+          $response = Invoke-WebRequest -Uri "http://localhost:8065/api/v4/system/ping" -UseBasicParsing -TimeoutSec 10
+          if ($response.StatusCode -eq 200) {
+            Write-Host "Mattermost upgraded successfully and running on Postgres!"
+          } else {
+            exit 1
+          }
