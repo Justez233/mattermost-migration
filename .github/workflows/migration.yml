@@ -42,18 +42,22 @@ jobs:
           docker compose -f $env:COMPOSE_FILE up -d mattermost-postgres
           Start-Sleep -Seconds 10
 
-       - name: Run pgloader (With Schema Drop for Idempotency)
+        - name: Run pgloader (With Schema Drop for Idempotency)
         if: steps.check_status.outputs.already_migrated == 'false'
         shell: powershell
         run: |
-          docker run --rm --network=legacy_mattermost_network `
-            --link mattermost-mysql:mysql `
-            --link mattermost-postgres:postgres `
-            mattermost/mattermost-pgloader:latest `
+          # Получаем IP-адреса контейнеров
+          $pg_ip = docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' mattermost-postgres
+          $mysql_ip = docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' mattermost-mysql
+          
+          Write-Host "MySQL IP: $mysql_ip"
+          Write-Host "PostgreSQL IP: $pg_ip"
+          
+          # Запускаем pgloader, подставляя IP-адреса вместо имен
+          docker run --rm --network=legacy_mattermost_network mattermost/mattermost-pgloader:latest `
             pgloader --with "include drop" `
-            mysql://root:${{ secrets.DB_MYSQL_ROOT_PASSWORD }}@mysql/mattermost `
-            postgresql://postgres:${{ secrets.DB_POSTGRES_PASSWORD }}@postgres/mattermost
-
+            mysql://root:${{ secrets.DB_MYSQL_ROOT_PASSWORD }}@${mysql_ip}/mattermost `
+            postgresql://postgres:${{ secrets.DB_POSTGRES_PASSWORD }}@${pg_ip}/mattermost
       - name: Mark Migration as Completed
         if: steps.check_status.outputs.already_migrated == 'false'
         shell: powershell
