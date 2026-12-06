@@ -42,14 +42,17 @@ jobs:
           docker compose -f $env:COMPOSE_FILE up -d mattermost-postgres
           Start-Sleep -Seconds 10
 
-      - name: Run pgloader (With Schema Drop for Idempotency)
+       - name: Run pgloader (With Schema Drop for Idempotency)
         if: steps.check_status.outputs.already_migrated == 'false'
         shell: powershell
         run: |
-          docker run --rm --network=legacy_mattermost_network --dns 127.0.0.11 mattermost/mattermost-pgloader:latest `
+          docker run --rm --network=legacy_mattermost_network `
+            --link mattermost-mysql:mysql `
+            --link mattermost-postgres:postgres `
+            mattermost/mattermost-pgloader:latest `
             pgloader --with "include drop" `
-            mysql://root:${{ secrets.DB_MYSQL_ROOT_PASSWORD }}@mattermost-mysql/mattermost `
-            postgresql://postgres:${{ secrets.DB_POSTGRES_PASSWORD }}@mattermost-postgres/mattermost
+            mysql://root:${{ secrets.DB_MYSQL_ROOT_PASSWORD }}@mysql/mattermost `
+            postgresql://postgres:${{ secrets.DB_POSTGRES_PASSWORD }}@postgres/mattermost
 
       - name: Mark Migration as Completed
         if: steps.check_status.outputs.already_migrated == 'false'
